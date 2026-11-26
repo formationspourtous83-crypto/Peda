@@ -1,0 +1,24 @@
+{
+  "name": "mind_impact",
+  "label": "Mind Impact (par défaut)",
+  "organisation": "Mind Impact",
+  "slogan": "L'IA qui transforme le travail",
+  "logo": "",
+  "colors": {
+    "primary": "1B2A49",
+    "secondary": "00A6A6",
+    "accent": "F2A541",
+    "text": "1F2933",
+    "muted": "6B7280",
+    "light": "F3F6F9",
+    "white": "FFFFFF"
+  },
+  "fonts": {"heading": "Montserrat", "body": "Calibri"},
+  "pptx": {"title_size": 30, "body_size": 18, "show_slide_number": true, "show_footer": true},
+  "docx": {"title_size": 22, "h1_size": 16, "h2_size": 13, "body_size": 10.5},
+  "cover": {"band": true, "subtitle_prefix": ""},
+  "footer": "Mind Impact · L'IA qui transforme le travail",
+  "numbering": {"slides": true, "pages": true},
+  "brand_lexicon": {"banned": ["peur"], "comment": "Mots à éviter dans les contenus générés."},
+  "note": "Palette proposée par défaut : à remplacer par la charte officielle (couleurs hexadécimales sans #)."
+}

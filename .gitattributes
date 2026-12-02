@@ -1,0 +1,4 @@
+# Les lanceurs doivent garder les fins de ligne de leur système, sinon ils ne s'exécutent pas.
+*.bat     text eol=crlf
+*.command text eol=lf
+*.sh      text eol=lf

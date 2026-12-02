@@ -56,6 +56,62 @@ def programme(course: Course) -> Document:
     d.ul(p.expected_results)
     d.h("Accessibilité")
     d.p(p.accessibility, "small")
+    if inp.handicap_referent:
+        d.p(inp.handicap_referent, "small")
+    d.h("Informations pratiques")
+    d.kv([("Tarif", inp.price or "[À compléter]"), ("Délai d'accès", inp.access_delay or "[À compléter]"),
+          ("Lieu ou modalité d'accès", inp.location or "[À compléter]"), ("Contact", inp.contact or "[À compléter]")])
+    return d
+
+
+# ------------------------------------------------------------------ déroulé pédagogique
+def deroule_doc(course: Course) -> Document:
+    """Déroulé pédagogique (scénario) au format tableau, document de référence Qualiopi (indicateur 6)."""
+    inp = course.inputs
+    d = Document(title=inp.title, subtitle="Déroulé pédagogique")
+    d.kv([("Public", inp.audience), ("Durée", course.program.duration_text or f"{inp.duration_hours:g} h"),
+          ("Modalité", course.program.modalities), ("Effectif", f"{inp.participants} participants"),
+          ("Support", f"{len(course.slides)} diapositives" + (" (PowerPoint fourni, conservé)" if course.imported_deck else ""))])
+    d.h("Objectifs opérationnels", 2)
+    d.ul([f"{o.id} · {o.text} — critère : {o.criterion}" for o in course.objectives])
+    rows = [["Horaire", "Séquence et objectifs", "Contenus", "Méthodes et activités", "Supports", "Évaluation"]]
+    for r in schedule(course):
+        if r["title"] == "Pause":
+            rows.append([f"{r['start']}-{r['end']}", "Pause", "", "", "", ""])
+            continue
+        seq = course.sequence(r["sequence_id"])
+        slides = [s.number for s in course.slides if s.sequence_id == seq.id]
+        acts = [a for a in course.activities if a.sequence_id == seq.id]
+        cases = [c.id for c in course.cases if c.sequence_id == seq.id and c.in_session]
+        evals = []
+        if seq.kind == "opening":
+            evals.append("Diagnostique")
+        if any(s.layout == Layout.quiz for s in course.slides if s.sequence_id == seq.id) and seq.kind != "closing":
+            evals.append("Quiz formatif")
+        if acts and seq.kind == "core":
+            evals.append("Mise en situation observée")
+        if seq.kind == "closing":
+            evals += ["QCM de validation", "Évaluation finale", "Questionnaire à chaud"]
+        rows.append([
+            f"{r['session']}\n{r['start']}-{r['end']}\n({_fmt_min(r['duration'])})",
+            f"{seq.title}\n{', '.join(seq.objective_ids)}",
+            "\n".join(f"• {m}" for m in seq.key_messages),
+            ", ".join(seq.methods) + ("\n" + "\n".join(f"{a.id} {a.modality.value} ({a.duration_min} min)" for a in acts) if acts else ""),
+            (f"Diap. {slides[0]}-{slides[-1]}" if len(slides) > 1 else f"Diap. {slides[0]}" if slides else "-")
+            + (f"\nCas {', '.join(cases)}" if cases else ""),
+            "\n".join(evals) or "-"])
+    d.h("Scénario minuté")
+    d.table(rows, widths=[0.12, 0.2, 0.26, 0.2, 0.1, 0.12])
+    prac = sum(a.duration_min for a in course.activities)
+    tot = sum(s.duration_min for s in course.sequences) or 1
+    d.p(f"Temps de pratique planifié : {prac} min sur {tot} min, soit {prac / tot:.0%} (cible "
+        f"{int(course.analysis.practice_ratio_target * 100)} %).", "muted")
+    bank = [c for c in course.cases if not c.in_session]
+    if bank:
+        d.h("Banque de mises en situation complémentaires", 2)
+        d.p("À utiliser en alternative selon le groupe, en entraînement inter-sessions ou en distanciel.", "muted")
+        d.table([["Cas", "Type", "Séquence", "Durée"]] + [[f"{c.id} · {c.title}", c.kind, c.sequence_id, _fmt_min(c.duration_min)]
+                                                           for c in bank], widths=[0.55, 0.17, 0.13, 0.15])
     return d
 
 
@@ -148,8 +204,29 @@ def _case_body(d: Document, c: CaseStudy, with_solution: bool):
         d.h("Niveaux de difficulté", 2)
         d.ul([f"{lv.level.capitalize()} : {lv.variation}" + (f" ({'; '.join(lv.extra_constraints)})" if lv.extra_constraints else "")
               for lv in c.levels])
-    if with_solution:
+    if c.steps:
         d.h("Déroulé", 2); d.ul(c.steps, numbered=True)
+    if with_solution:
+        f = c.facilitator
+        d.h("Rôle de l'animateur", 2)
+        if f.preparation:
+            d.p("Avant : préparation", "bold"); d.ul(f.preparation)
+        if f.launch:
+            d.callout("Phrase de lancement", text=f.launch)
+        if f.timeline:
+            d.p("Déroulé minuté (animateur)", "bold"); d.ul(f.timeline, numbered=True)
+        if f.posture:
+            d.p("Pendant : posture", "bold"); d.ul(f.posture)
+        if f.observation_points:
+            d.p("Points à observer", "bold"); d.checklist(f.observation_points)
+        if f.relaunch_questions:
+            d.p("Relances si le groupe bloque", "bold"); d.ul(f.relaunch_questions)
+        if f.debrief_questions:
+            d.p("Questions de débrief", "bold"); d.ul(f.debrief_questions, numbered=True)
+        if f.pitfalls:
+            d.callout("Erreurs d'animation à éviter", f.pitfalls, kind="warning")
+        if f.adaptation:
+            d.p("Adaptations", "bold"); d.ul(f.adaptation)
         d.h("Correction détaillée", 2); d.ul(c.solution)
         d.h("Débrief formateur", 2); d.p(c.debrief)
         d.h("Critères d'évaluation", 2); d.ul(c.evaluation_criteria)
@@ -157,8 +234,15 @@ def _case_body(d: Document, c: CaseStudy, with_solution: bool):
 
 def cases_doc(course: Course, with_solution: bool = False) -> Document:
     d = Document(title=course.inputs.title,
-                 subtitle="Cas pratiques et mises en situation" + (" (corrigés)" if with_solution else ""),
+                 subtitle="Cas pratiques et mises en situation" + (" : guide de l'animateur et corrigés" if with_solution else ""),
                  audience="formateur" if with_solution else "participant")
+    if with_solution and course.cases:
+        d.h("Vue d'ensemble")
+        d.table([["Cas", "Type", "Séquence", "Durée", "Usage"]] +
+                [[f"{c.id} · {c.title}", c.kind, c.sequence_id, _fmt_min(c.duration_min),
+                  "En session" if c.in_session else "Banque complémentaire"] for c in course.cases],
+                widths=[0.46, 0.15, 0.1, 0.11, 0.18])
+        d.br()
     for i, c in enumerate(course.cases):
         if i:
             d.br()
@@ -190,6 +274,66 @@ def _questions(d: Document, e: Evaluation, with_answers: bool):
                 d.p(f"Réponse attendue : {q.expected_answer}", "italic")
             if q.explanation:
                 d.p(f"Explication : {q.explanation}", "muted")
+
+
+def qcm_doc(course: Course, with_answers: bool = False) -> Document:
+    e = course.evaluation(EvalKind.qcm)
+    d = Document(title=course.inputs.title, subtitle=(e.title if e else "QCM") + (" (corrigé)" if with_answers else ""),
+                 audience="formateur" if with_answers else "participant")
+    if not e:
+        d.p("QCM non produit.")
+        return d
+    if not with_answers:
+        d.kv([("Nom et prénom", " "), ("Date", " ")])
+    d.p(e.instructions, "muted")
+    for i, q in enumerate(e.questions, start=1):
+        multi = " (plusieurs réponses)" if len(q.correct) > 1 else ""
+        d.p(f"{i}. {q.text}{multi}", "bold")
+        if with_answers:
+            d.ul([("✔ " if k in q.correct else "  ") + f"{LETTERS[k]}. {o}" for k, o in enumerate(q.options)])
+            d.p(f"{q.objective_id} · {q.difficulty or 'moyen'} · {q.explanation}", "muted")
+        else:
+            d.checklist([f"{LETTERS[k]}. {o}" for k, o in enumerate(q.options)])
+    if with_answers:
+        d.br()
+        d.h("Grille de correction")
+        d.table([["N°", "Réponse", "Objectif", "Difficulté"]] +
+                [[str(i), ", ".join(LETTERS[k] for k in q.correct), q.objective_id, q.difficulty or "moyen"]
+                 for i, q in enumerate(e.questions, start=1)], widths=[0.1, 0.3, 0.3, 0.3])
+        d.h("Barème et validation", 2)
+        d.ul(e.grading)
+        per = {}
+        for q in e.questions:
+            per[q.objective_id] = per.get(q.objective_id, 0) + 1
+        d.table([["Objectif", "Questions"]] + [[f"{o.id} {o.text[:70]}", str(per.get(o.id, 0))] for o in course.objectives],
+                widths=[0.8, 0.2])
+    return d
+
+
+def qualiopi_doc(course: Course) -> Document:
+    q = course.quality
+    d = Document(title=course.inputs.title, subtitle="Dossier de preuves Qualiopi (conception pédagogique)")
+    d.callout("Avertissement", text=("Ce dossier rattache les pièces du pack aux indicateurs du Référentiel national qualité "
+                                     "qui relèvent de la conception de la formation. Il aide à préparer l'audit ; il ne vaut pas "
+                                     "certification. Les indicateurs propres à l'organisme sont signalés « hors périmètre »."),
+              kind="warning")
+    items = q.qualiopi if q else []
+    lbl = {"couvert": "Couvert", "partiel": "Partiel", "a_fournir": "À fournir", "hors_perimetre": "Hors périmètre"}
+    d.h("Synthèse")
+    d.table([["Ind.", "Critère", "Exigence", "Statut"]] +
+            [[str(x.indicator), str(x.criterion), x.label, lbl.get(x.status, x.status)] for x in items],
+            widths=[0.08, 0.1, 0.64, 0.18])
+    d.h("Éléments de preuve et actions")
+    for x in items:
+        if x.status == "hors_perimetre":
+            continue
+        d.h(f"Indicateur {x.indicator} · {x.label}", 2)
+        d.p(f"Statut : {lbl.get(x.status, x.status)}", "bold")
+        if x.evidence:
+            d.ul(x.evidence)
+        if x.todo:
+            d.callout("À faire par l'organisme", x.todo, kind="warning")
+    return d
 
 
 def evaluation_doc(course: Course, e: Evaluation, with_answers: bool = False) -> Document:

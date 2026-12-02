@@ -438,3 +438,63 @@ def render_pptx(course: Course, tpl: Template, path: Path) -> Path:
     prs.core_properties.author = tpl.organisation
     prs.save(str(path))
     return path
+
+
+# ------------------------------------------------------------------ QCM projetable
+def render_qcm_pptx(course: Course, tpl: Template, path: Path) -> Path:
+    """QCM de validation : une diapositive par question, bonne réponse et explication dans les notes."""
+    from studio.models import EvalKind
+    e = course.evaluation(EvalKind.qcm)
+    ctx = _Ctx(tpl)
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = W, H
+    blank = prs.slide_layouts[6]
+    questions = e.questions if e else []
+    total = len(questions) + 2
+    cover = Slide(id="qcm-cover", number=1, layout=Layout.cover, title=e.title if e else "QCM",
+                  subtitle=f"{course.inputs.title} · {len(questions)} questions · seuil {e.pass_threshold:g} %" if e else "")
+    slide = prs.slides.add_slide(blank)
+    _cover(slide, ctx, cover, course)
+    slide.notes_slide.notes_text_frame.text = (e.instructions if e else "") + "\n\n" + "\n".join(e.grading if e else [])
+    obj_text = {o.id: o.text for o in course.objectives}
+    for i, q in enumerate(questions, start=1):
+        multi = len(q.correct) > 1
+        s = Slide(id=q.id, number=i + 1, layout=Layout.quiz, title=f"Question {i} / {len(questions)}",
+                  subtitle=f"{q.objective_id} · {obj_text.get(q.objective_id, '')[:90]}" + ("  ·  plusieurs réponses" if multi else ""),
+                  items=[q.text], options=q.options, correct=q.correct)
+        slide = prs.slides.add_slide(blank)
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = ctx.c("white")
+        _frame(slide, ctx, s, total)
+        _quiz(slide, ctx, s)
+        good = [f"{LETTERS[k]}. {q.options[k]}" for k in q.correct if k < len(q.options)]
+        slide.notes_slide.notes_text_frame.text = (
+            "Bonne(s) réponse(s) :\n" + "\n".join(f"- {g}" for g in good) +
+            f"\n\nExplication : {q.explanation}\n\nObjectif : {q.objective_id} · Difficulté : {q.difficulty or 'moyen'}")
+    end = Slide(id="qcm-end", number=total, layout=Layout.closing, title="Fin du QCM",
+                subtitle="Correction collective et résultats par objectif")
+    slide = prs.slides.add_slide(blank)
+    _closing(slide, ctx, end, course)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prs.core_properties.title = f"QCM - {course.inputs.title}"
+    prs.core_properties.author = tpl.organisation
+    prs.save(str(path))
+    return path
+
+
+def enrich_original_pptx(course: Course, source: Path, path: Path) -> Path:
+    """Copie du PowerPoint fourni, contenu visible inchangé, notes formateur ajoutées."""
+    prs = Presentation(str(source))
+    by_number = {s.source_number: s for s in course.slides if s.imported}
+    for i, slide in enumerate(prs.slides, start=1):
+        s = by_number.get(i)
+        if not s:
+            continue
+        original = slide.notes_slide.notes_text_frame.text.strip() if slide.has_notes_slide else ""
+        text = _notes_text(s, course)
+        if original and original not in text:
+            text = f"NOTES D'ORIGINE :\n{original}\n\n{text}"
+        slide.notes_slide.notes_text_frame.text = text
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(path))
+    return path

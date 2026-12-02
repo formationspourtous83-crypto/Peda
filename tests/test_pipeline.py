@@ -107,4 +107,9 @@ def test_blocking_missing_info_prevents_generation():
 def test_llm_mode_without_provider_fails_clearly(inputs):
     p = new_project_from_inputs("x", inputs, generator="llm")
     with pytest.raises(AIError):
-        Pipeline(p)
+        Pipeline(p).plan()
+
+
+def test_llm_project_can_be_exported_without_provider(demo_project):
+    res = Pipeline(demo_project).export()   # démonstration produite par IA, aucune clé configurée
+    assert res["files"]

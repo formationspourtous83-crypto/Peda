@@ -75,6 +75,15 @@ class EvalKind(str, Enum):
     formative = "formative"
     final = "final"
     satisfaction = "satisfaction"
+    qcm = "qcm"                    # QCM de validation des compétences (30 à 50 questions)
+
+
+class SourceMode(str, Enum):
+    """Point de départ de la conception."""
+    theme = "theme"          # thème + durée + public : tout est conçu par le studio
+    pdf = "pdf"              # programme existant en PDF
+    pptx = "pptx"            # PowerPoint existant : le support est conservé
+    manuel = "manuel"        # saisie détaillée de tous les paramètres
 
 
 class QuestionType(str, Enum):
@@ -105,6 +114,20 @@ class TrainingInput(BaseModel):
     imposed_methods: list[str] = Field(default_factory=list)
     tools_concepts: list[str] = Field(default_factory=list)
     start_time: str = "09:00"
+    # point de départ et livrables
+    source_mode: SourceMode = SourceMode.manuel
+    auto_objectives: bool = False           # objectifs proposés par le studio s'ils ne sont pas fournis
+    source_text: str = ""                   # texte extrait du programme PDF ou du PowerPoint importé
+    source_outline: list[str] = Field(default_factory=list)   # contenus / chapitres extraits de la source
+    source_file: str = ""                   # nom du fichier source conservé dans le projet
+    cases_target: int = 10                  # nombre de cas pratiques / mises en situation
+    qcm_target: int = 40                    # nombre de questions du QCM de validation (30 à 50)
+    # informations administratives (Qualiopi, indicateur 1)
+    price: str = ""
+    access_delay: str = ""
+    contact: str = ""
+    handicap_referent: str = ""
+    location: str = ""
 
 
 class MissingInfoQuestion(BaseModel):
@@ -239,6 +262,8 @@ class Slide(BaseModel):
     duration_min: float = 0
     notes: TrainerNotes = Field(default_factory=TrainerNotes)
     needs_review: bool = False
+    imported: bool = False                                          # diapositive issue du PowerPoint fourni
+    source_number: int = 0                                          # numéro dans le fichier d'origine
 
 
 # ---------------------------------------------------------------- activités & cas
@@ -268,6 +293,19 @@ class CaseLevel(BaseModel):
     extra_constraints: list[str] = Field(default_factory=list)
 
 
+class FacilitatorGuide(BaseModel):
+    """Rôle de l'animateur pendant une mise en situation."""
+    preparation: list[str] = Field(default_factory=list)     # avant : matériel, salle, rôles à distribuer
+    launch: str = ""                                          # mots exacts pour lancer la situation
+    timeline: list[str] = Field(default_factory=list)        # déroulé minuté côté animateur
+    posture: list[str] = Field(default_factory=list)         # pendant : attitude, ce qu'il fait / ne fait pas
+    observation_points: list[str] = Field(default_factory=list)
+    relaunch_questions: list[str] = Field(default_factory=list)   # relances si le groupe bloque
+    debrief_questions: list[str] = Field(default_factory=list)
+    pitfalls: list[str] = Field(default_factory=list)
+    adaptation: list[str] = Field(default_factory=list)     # adaptation au niveau / au handicap / au distanciel
+
+
 class CaseStudy(BaseModel):
     id: str
     sequence_id: str
@@ -291,6 +329,8 @@ class CaseStudy(BaseModel):
     evaluation_criteria: list[str] = Field(default_factory=list)
     levels: list[CaseLevel] = Field(default_factory=list)
     roles: list[str] = Field(default_factory=list)                 # jeu de rôle / observateur
+    facilitator: FacilitatorGuide = Field(default_factory=FacilitatorGuide)
+    in_session: bool = True          # utilisé pendant la session (lié à une diapositive) ou banque complémentaire
 
 
 # ---------------------------------------------------------------- évaluations
@@ -304,7 +344,8 @@ class Question(BaseModel):
     expected_answer: str = ""
     objective_id: str = ""
     points: float = 1
-    category: str = ""               # questionnaire à chaud : rubrique
+    category: str = ""               # questionnaire à chaud : rubrique ; QCM : compétence
+    difficulty: str = ""             # QCM : facile / moyen / difficile
 
 
 class Evaluation(BaseModel):
@@ -331,7 +372,23 @@ class RoadmapStep(BaseModel):
     indicator: str = ""
 
 
+class MemoCard(BaseModel):
+    """Fiche mémo publiée sur le mini-site participant."""
+    id: str
+    title: str
+    sequence_ids: list[str] = Field(default_factory=list)
+    objective_ids: list[str] = Field(default_factory=list)
+    essential: str = ""                                    # l'essentiel en 2 phrases
+    key_points: list[str] = Field(default_factory=list)   # à retenir
+    how_to: list[str] = Field(default_factory=list)       # comment faire (étapes)
+    pitfalls: list[str] = Field(default_factory=list)     # pièges à éviter
+    example: str = ""                                      # exemple (fictif) ou situation type
+    action: str = ""                                       # mon défi pour la semaine
+    keywords: list[str] = Field(default_factory=list)
+
+
 class Supplementary(BaseModel):
+    cards: list[MemoCard] = Field(default_factory=list)
     memo: list[MemoSection] = Field(default_factory=list)
     roadmap: list[RoadmapStep] = Field(default_factory=list)
     action_plan_prompts: list[str] = Field(default_factory=list)
@@ -348,6 +405,15 @@ class CheckResult(BaseModel):
     details: list[str] = Field(default_factory=list)
 
 
+class QualiopiItem(BaseModel):
+    indicator: int
+    criterion: int
+    label: str
+    status: str            # couvert / partiel / a_fournir
+    evidence: list[str] = Field(default_factory=list)
+    todo: list[str] = Field(default_factory=list)
+
+
 class QualityReport(BaseModel):
     score: float = 0
     generated_at: str = Field(default_factory=now_iso)
@@ -357,6 +423,7 @@ class QualityReport(BaseModel):
     corrections: list[str] = Field(default_factory=list)
     human_validation: list[str] = Field(default_factory=list)
     coverage: dict[str, dict[str, int]] = Field(default_factory=dict)
+    qualiopi: list[QualiopiItem] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- formation & projet
@@ -384,6 +451,7 @@ class Course(BaseModel):
     evaluations: list[Evaluation] = Field(default_factory=list)
     documents: Supplementary = Field(default_factory=Supplementary)
     quality: Optional[QualityReport] = None
+    imported_deck: list["ImportedSlide"] = Field(default_factory=list)
     meta: GenerationMeta = Field(default_factory=GenerationMeta)
 
     # -- accès pratiques
@@ -411,6 +479,14 @@ class Course(BaseModel):
             s.number = i
 
 
+class ImportedSlide(BaseModel):
+    """Diapositive lue dans un PowerPoint fourni par l'utilisateur."""
+    number: int
+    title: str = ""
+    texts: list[str] = Field(default_factory=list)
+    notes: str = ""
+
+
 class VersionInfo(BaseModel):
     number: int
     created_at: str = Field(default_factory=now_iso)
@@ -427,3 +503,6 @@ class Project(BaseModel):
     generator: str = "auto"     # auto / rules / llm
     course: Course = Field(default_factory=Course)
     versions: list[VersionInfo] = Field(default_factory=list)
+
+
+Course.model_rebuild()

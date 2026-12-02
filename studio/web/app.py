@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from studio import config, pipeline
-from studio.models import (Activity, CaseStudy, Evaluation, Objective, Program, Project, Sequence, Slide,
+from studio.models import (Activity, CaseStudy, Evaluation, MemoCard, Objective, Program, Project, Sequence, Slide,
                            TrainingInput)
 from studio.pedagogy.analysis import missing_questions
 from studio.pedagogy.architect import schedule
@@ -123,6 +123,62 @@ class NewProject(BaseModel):
     template: str = "mind_impact"
 
 
+# ------------------------------------------------------------------ imports (programme PDF, PowerPoint)
+MAX_UPLOAD = 60 * 1024 * 1024
+
+
+@app.post("/api/import/{kind}")
+async def import_source(kind: str, file: UploadFile = File(...)):
+    """Lit un programme PDF ou un PowerPoint et crée un projet pré-rempli à relire."""
+    from studio.importers import pdf_program, pptx_deck
+    data = await file.read()
+    if len(data) > MAX_UPLOAD:
+        raise ValueError("Fichier trop volumineux (60 Mo maximum).")
+    name = file.filename or f"source.{kind}"
+    ext = Path(name).suffix.lower()
+    deck = []
+    if kind == "pdf":
+        if ext != ".pdf":
+            raise ValueError("Choisissez un fichier .pdf.")
+        text = pdf_program.extract_text(data)
+        found = pdf_program.parse_program_text(text)
+        fields, missing = pdf_program.to_inputs(found, text, name)
+    elif kind == "pptx":
+        if ext != ".pptx":
+            raise ValueError("Choisissez un fichier .pptx (format PowerPoint 2007 ou plus récent).")
+        deck = pptx_deck.read_deck(data)
+        fields, missing = pptx_deck.deck_to_inputs(deck, name)
+    else:
+        raise ValueError("Type d'import inconnu.")
+    inputs = TrainingInput.model_validate({**TrainingInput().model_dump(), **fields})
+    p = pipeline.new_project_from_inputs(inputs.title or Path(name).stem, inputs, "auto", "mind_impact")
+    inputs.source_file = store.save_source(p.id, name, data)
+    p.course.inputs = inputs
+    p.course.imported_deck = deck
+    store.save(p)
+    view = _project_view(p)
+    view["import_report"] = {"missing": missing, "slides": len(deck), "outline": len(inputs.source_outline),
+                             "objectives": len(inputs.objectives)}
+    return view
+
+
+@app.get("/api/projects/{pid}/source")
+def get_source(pid: str):
+    p = store.load(pid)
+    f = store.source_path(pid, p.course.inputs.source_file)
+    if not f:
+        raise FileNotFoundError("Aucun fichier source pour ce projet.")
+    return FileResponse(f, filename=f.name)
+
+
+@app.get("/api/projects/{pid}/site", response_class=HTMLResponse)
+def site_preview(pid: str):
+    """Aperçu en direct du mini-site des fiches mémo."""
+    from studio.render.site_renderer import render_site_html
+    p = store.load(pid)
+    return render_site_html(p.course, tplmod.load_template(p.template))
+
+
 @app.get("/api/projects")
 def projects():
     return store.list_projects()
@@ -166,6 +222,12 @@ def put_inputs(pid: str, body: InputsIn):
     p = store.load(pid)
     if p.course.sequences:
         store.snapshot(p, "Avant modification des paramètres")
+    # le texte et le fichier source ne transitent pas par le formulaire : on les conserve
+    keep = p.course.inputs
+    body.inputs.source_text = body.inputs.source_text or keep.source_text
+    body.inputs.source_file = body.inputs.source_file or keep.source_file
+    if not body.inputs.source_outline:
+        body.inputs.source_outline = keep.source_outline
     p.course.inputs = body.inputs
     if body.name:
         p.name = body.name
@@ -190,7 +252,7 @@ def _busy(pid):
 @app.post("/api/projects/{pid}/run/{action}")
 def run(pid: str, action: str, body: Optional[dict] = None):
     if action not in ("plan", "produce", "export", "all", "quality", "slides", "activities", "evaluations",
-                      "program", "documents"):
+                      "program", "documents", "qcm", "cards", "cases"):
         raise ValueError("Action inconnue.")
     _busy(pid)
     store.load(pid)
@@ -248,6 +310,7 @@ def edit_plan(pid: str, body: PlanEdits):
 
 
 KINDS = {"slide": (Slide, "slides"), "activity": (Activity, "activities"), "case": (CaseStudy, "cases"),
+         "card": (MemoCard, "documents.cards"),
          "evaluation": (Evaluation, "evaluations"), "objective": (Objective, "objectives"),
          "sequence": (Sequence, "sequences")}
 
@@ -268,11 +331,11 @@ def edit_element(pid: str, kind: str, eid: str, body: dict[str, Any]):
         if kind not in KINDS:
             raise ValueError("Type d'élément inconnu.")
         model, attr = KINDS[kind]
-        items = getattr(c, attr)
+        items = c.documents.cards if attr == "documents.cards" else getattr(c, attr)
         idx = next((i for i, x in enumerate(items) if x.id == eid), None)
         if idx is None:
             raise FileNotFoundError(f"{kind} {eid} introuvable")
-        protected = {"id", "sequence_id", "number", "kind"} if kind != "evaluation" else {"id", "kind"}
+        protected = {"id", "sequence_id", "number", "kind", "imported", "source_number"} if kind != "evaluation" else {"id", "kind"}
         merged = {**items[idx].model_dump(), **{k: v for k, v in body.items() if k not in protected}}
         try:
             items[idx] = model.model_validate(merged)
@@ -324,7 +387,10 @@ def export_json(pid: str):
 
 @app.post("/api/projects/import")
 async def import_json(file: UploadFile = File(...)):
-    data = Project.model_validate_json(await file.read())
+    try:
+        data = Project.model_validate_json(await file.read())
+    except ValidationError:
+        raise ValueError("Fichier de projet invalide (exportez-le depuis le studio, format .json).")
     p = store.create_project(data.name, template=data.template)
     p.course, p.status, p.generator = data.course, data.status, data.generator
     store.save(p)

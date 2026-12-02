@@ -2,7 +2,17 @@
 
 > L'IA qui transforme le travail
 
-À partir d'une quinzaine d'informations sur une formation, le studio produit un pack pédagogique complet, vérifié et prêt à animer : programme, PowerPoint avec notes formateur, activités, cas pratiques, évaluations, livret participant, corrigés et rapport qualité, aux formats PPTX, DOCX, PDF et XLSX, regroupés dans un ZIP.
+Le studio produit un pack pédagogique complet, vérifié et prêt à animer, à partir de **trois points de départ au choix** :
+
+| Point de départ | Ce que vous fournissez | Ce que fait le studio |
+|---|---|---|
+| **1. Thème** | Thème, nombre d'heures, public, nombre de diapositives | Propose les objectifs (à valider), conçoit tout le reste |
+| **2. Programme PDF** | Votre programme de formation en PDF | Lit titre, objectifs, public, durée, contenus, tarif, délais ; produit les livrables en respectant le programme |
+| **3. PowerPoint existant** | Votre support .pptx | Conserve le support tel quel, ajoute les notes formateur dans une copie, produit tous les autres livrables |
+
+Livrables produits dans les trois cas : **déroulé pédagogique** minuté, **PowerPoint** au nombre de diapositives demandé avec notes formateur, **10 cas pratiques** complets (mise en situation, déroulé, rôle de l'animateur, corrigé, variantes), **QCM de validation des compétences de 30 à 50 questions** (PowerPoint projetable, Word/PDF, corrigé, correction automatique Excel), **site de fiches mémo** (fichier HTML unique avec auto-évaluation), **dossier de preuves Qualiopi**, plus le programme, le guide d'animation, les évaluations, le livret participant et le rapport qualité, regroupés dans un ZIP.
+
+Guide d'utilisation pas à pas : [`docs/GUIDE_UTILISATEUR.md`](docs/GUIDE_UTILISATEUR.md).
 
 ---
 
@@ -24,8 +34,8 @@ Le premier lancement installe les composants (1 à 2 minutes), puis le navigateu
 
 ## 2. Utilisation en 7 écrans
 
-1. **Nouvelle formation** : créez un projet, rouvrez un projet existant ou ouvrez la **démonstration**.
-2. **Paramètres** : saisissez le thème, les objectifs (un par ligne, avec un verbe d'action), le public, la durée, etc. S'il manque une information essentielle ou si un paramètre paraît incohérent, le studio pose la question avant de générer.
+1. **Point de départ** : choisissez « Je donne un thème », déposez un **programme PDF** ou un **PowerPoint**, rouvrez une formation ou ouvrez la **démonstration**.
+2. **Paramètres** : quatre informations suffisent (thème, durée, public, nombre de diapositives) ; réglez le nombre de cas pratiques et de questions de QCM. En import PDF ou PowerPoint, les champs sont pré-remplis et ce qui manque est signalé. S'il manque une information essentielle ou si un paramètre paraît incohérent, le studio pose la question avant de générer.
 3. **Validation du programme** : relisez et corrigez les objectifs, les titres et les messages clés des séquences. Les durées et le nombre de diapositives sont calculés pour respecter vos paramètres.
 4. **Génération** : suivez chaque étape en direct (✓ terminé, ● en cours, ○ à venir). En cas d'erreur (réseau, budget), cliquez sur « Reprendre » : le travail déjà fait est conservé.
 5. **Contrôle qualité** : score sur 100, 18 contrôles, corrections appliquées automatiquement, points à valider par un humain et matrice de cohérence entre objectifs et livrables.
@@ -56,14 +66,16 @@ Le premier lancement installe les composants (1 à 2 minutes), puis le navigateu
 /PROJET
   01_PROGRAMME           Programme de formation (DOCX, PDF)
   02_POWERPOINT          Support .pptx avec notes formateur (+ PDF si LibreOffice)
-  03_NOTES_FORMATEUR     Guide d'animation, déroulé minuté (XLSX)
+  03_NOTES_FORMATEUR     Déroulé pédagogique (DOCX, PDF, XLSX), guide d'animation
   04_ACTIVITES           Fiches activités (formateur) et fiches exercices (participant)
-  05_CAS_PRATIQUES       Cas et mises en situation (version participant)
-  06_EVALUATIONS         Diagnostique, finale, à chaud ; classeur avec barème et synthèses calculés
+  05_CAS_PRATIQUES       Cas et mises en situation : version participant et guide de l'animateur
+  06_EVALUATIONS         Diagnostique, finale, à chaud, QCM de validation (PPTX, DOCX, PDF, XLSX auto-corrigé)
   07_LIVRET_PARTICIPANT  Livret, fiche mémo, plan d'action et feuille de route
   08_CORRIGES            Corrigés des évaluations, quiz et cas
   09_EXPORT_FINAL        Les fichiers essentiels réunis, et un LISEZ-MOI
   10_CONTROLE_QUALITE    Rapport qualité (DOCX, PDF, XLSX)
+  11_SITE_FICHES_MEMO    Mini-site participant (index.html autonome)
+  12_DOSSIER_QUALIOPI    Dossier de preuves par indicateur (DOCX, PDF)
 + PROJET.zip
 ```
 
@@ -83,7 +95,7 @@ Les prompts envoyés à l'IA sont des fichiers texte modifiables dans `studio/ai
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q            # 39 tests
+python -m pytest -q            # 50 tests
 python demo/run_demo.py        # démonstration de bout en bout
 python run.py                  # serveur sur http://127.0.0.1:8765
 ```

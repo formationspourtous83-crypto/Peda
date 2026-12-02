@@ -113,6 +113,9 @@ def duplicate(p: Project) -> Project:
     q = create_project(p.name + " (copie)", template=p.template)
     q.course = p.course.model_copy(deep=True)
     q.status = p.status
+    src = source_path(p.id, p.course.inputs.source_file)
+    if src:
+        save_source(q.id, src.name, src.read_bytes())
     save(q)
     return q
 
@@ -123,6 +126,26 @@ def delete(pid: str) -> None:
 
 def log_path(pid: str) -> Path:
     return project_dir(pid) / "logs" / "ai.jsonl"
+
+
+def source_dir(pid: str) -> Path:
+    return project_dir(pid) / "source"
+
+
+def source_path(pid: str, name: str) -> Optional[Path]:
+    """Fichier fourni par l'utilisateur (programme PDF ou PowerPoint), conservé dans le projet."""
+    if not name:
+        return None
+    f = source_dir(pid) / Path(name).name
+    return f if f.exists() else None
+
+
+def save_source(pid: str, name: str, data: bytes) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).name)[-80:] or "source"
+    d = source_dir(pid)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / safe).write_bytes(data)
+    return safe
 
 
 def export_dir(pid: str) -> Path:

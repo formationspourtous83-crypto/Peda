@@ -33,7 +33,13 @@ def missing_questions(inp: TrainingInput) -> list[MissingInfoQuestion]:
     if len(inp.title.strip()) < 4:
         q.append(MissingInfoQuestion(field="title", question="Quel est le thème ou le titre de la formation ?"))
     objs = [o for o in inp.objectives if o.strip()]
-    if not objs:
+    if not objs and inp.auto_objectives:
+        q.append(MissingInfoQuestion(
+            field="objectives", blocking=False,
+            question="Aucun objectif fourni : le studio va proposer des objectifs opérationnels, "
+                     "que vous validerez ou corrigerez à l'étape « Programme ».",
+            suggestion="Pour un résultat plus précis, indiquez ce que les participants devront savoir FAIRE."))
+    elif not objs:
         q.append(MissingInfoQuestion(
             field="objectives",
             question="Que doivent savoir FAIRE les participants à la fin de la formation ? (1 à 5 objectifs)",
@@ -76,6 +82,18 @@ def missing_questions(inp: TrainingInput) -> list[MissingInfoQuestion]:
         q.append(MissingInfoQuestion(
             field="days", blocking=False,
             question="Plus de 4 h d'affilée à distance fatigue fortement l'attention : peut-on découper en plusieurs sessions ?"))
+    if inp.qcm_target and not 30 <= inp.qcm_target <= 50:
+        q.append(MissingInfoQuestion(
+            field="qcm_target", blocking=False,
+            question=f"{inp.qcm_target} questions de QCM : le studio les ramènera entre 30 et 50.",
+            suggestion="40 questions est un bon équilibre pour valider les compétences en 30 minutes."))
+    if inp.cases_target and inp.cases_target > 15:
+        q.append(MissingInfoQuestion(
+            field="cases_target", blocking=False,
+            question=f"{inp.cases_target} cas pratiques : au-delà de 15, la plupart ne pourront pas être joués en session "
+                     "et serviront de banque d'entraînement."))
+    if inp.source_mode.value == "pptx" and not inp.duration_hours:
+        q.append(MissingInfoQuestion(field="duration_hours", question="Quelle est la durée de la formation associée à ce PowerPoint ?"))
     if inp.participants > 16:
         q.append(MissingInfoQuestion(
             field="participants", blocking=False,

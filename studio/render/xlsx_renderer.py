@@ -201,3 +201,70 @@ def quality_workbook(course: Course, tpl: Template, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return path
+
+
+def qcm_workbook(course: Course, tpl: Template, path: Path) -> Path:
+    """QCM de validation : banque de questions, saisie des réponses et correction automatique
+    (score global, résultat, taux de réussite par objectif)."""
+    e = course.evaluation(EvalKind.qcm)
+    wb = Workbook()
+    wb.remove(wb.active)
+    qs = e.questions if e else []
+    rows = []
+    for i, q in enumerate(qs, start=1):
+        opts = (q.options + [""] * 5)[:5]
+        rows.append([i, q.objective_id, q.difficulty or "moyen", q.text] + opts +
+                    [",".join(LETTERS[k] for k in q.correct), q.explanation])
+    _sheet(wb, "QCM", ["N°", "Objectif", "Difficulté", "Question", "A", "B", "C", "D", "E", "Bonne réponse", "Explication"],
+           rows, tpl, [5, 9, 10, 55, 24, 24, 24, 24, 18, 12, 50])
+    n_q = len(qs)
+    n_p = max(1, course.inputs.participants)
+    last = get_column_letter(n_q + 1) if n_q else "B"
+    ws = wb.create_sheet("Saisie des réponses")
+    ws.append(["Participant"] + [f"Q{i}" for i in range(1, n_q + 1)])
+    ws.append(["Corrigé"] + [",".join(LETTERS[k] for k in q.correct) for q in qs])
+    ws.append(["Objectif"] + [q.objective_id for q in qs])
+    for i in range(n_p):
+        ws.append([f"Participant {i + 1}"] + [""] * n_q)
+    ws.cell(n_p + 5, 1, "Saisir la ou les lettres cochées, séparées par une virgule (ex. : B ou A,C).").font = Font(italic=True)
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor=tpl.colors.primary)
+    for r in (2, 3):
+        for c in ws[r]:
+            c.font = Font(bold=True)
+            c.fill = PatternFill("solid", fgColor=tpl.colors.light)
+    ws.column_dimensions["A"].width = 18
+    ws.freeze_panes = "B4"
+    res = wb.create_sheet("Résultats")
+    objs = [o.id for o in course.objectives]
+    tot_col = get_column_letter(n_q + 2)
+    pct_col = get_column_letter(n_q + 3)
+    res.append(["Participant"] + [f"Q{i}" for i in range(1, n_q + 1)] + ["Total", "%", "Résultat"] + [f"{o} %" for o in objs])
+    res.append(["Objectif"] + [q.objective_id for q in qs] + ["", "", ""] + ["" for _ in objs])
+    seuil = (e.pass_threshold if e else 70) / 100
+    for i in range(n_p):
+        r_in, r = i + 4, i + 3
+        cells = [f'=IF(\'Saisie des réponses\'!{get_column_letter(k + 2)}{r_in}="","",'
+                 f'IF(UPPER(SUBSTITUTE(\'Saisie des réponses\'!{get_column_letter(k + 2)}{r_in}," ",""))='
+                 f'\'Saisie des réponses\'!{get_column_letter(k + 2)}$2,1,0))' for k in range(n_q)]
+        per_obj = [f'=IF(COUNT(B{r}:{last}{r})=0,"",SUMIF($B$2:${last}$2,"{o}",B{r}:{last}{r})/COUNTIF($B$2:${last}$2,"{o}"))'
+                   for o in objs]
+        res.append([f"='Saisie des réponses'!A{r_in}"] + cells +
+                   [f"=SUM(B{r}:{last}{r})", f'=IF(COUNT(B{r}:{last}{r})=0,"",{tot_col}{r}/{max(1, n_q)})',
+                    f'=IF({pct_col}{r}="","",IF({pct_col}{r}>={seuil},"Compétences validées","À consolider"))'] + per_obj)
+        res[f"{pct_col}{r}"].number_format = "0%"
+        for k in range(len(objs)):
+            res.cell(r, n_q + 5 + k).number_format = "0%"
+    for c in res[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor=tpl.colors.primary)
+    for c in res[2]:
+        c.font = Font(italic=True)
+        c.fill = PatternFill("solid", fgColor=tpl.colors.light)
+    res.column_dimensions["A"].width = 18
+    res.column_dimensions[get_column_letter(n_q + 4)].width = 22
+    res.cell(n_p + 4, 1, f"Seuil de validation : {seuil:.0%}. Un objectif sous 60 % appelle un accompagnement complémentaire.").font = Font(italic=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path

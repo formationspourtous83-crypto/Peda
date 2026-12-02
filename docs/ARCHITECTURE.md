@@ -117,14 +117,16 @@ Peda/
 │   │   ├── rules.py            # générateur hors ligne (moteur à règles)
 │   │   ├── llm.py              # générateur IA (étape par étape)
 │   │   └── standard.py         # contenus normés (questionnaire à chaud, plan d'action)
-│   ├── quality/checker.py      # 18 contrôles, corrections auto, score
+│   ├── quality/checker.py      # 21 contrôles, corrections auto, score
+│   ├── quality/qualiopi.py     # indicateurs Qualiopi couverts par le pack
 │   ├── render/
 │   │   ├── template.py         # chargement des templates visuels
 │   │   ├── blocks.py           # modèle documentaire intermédiaire (titres, tableaux…)
 │   │   ├── builders.py         # construit chaque document en blocs
 │   │   ├── docx_renderer.py, pdf_renderer.py, pptx_renderer.py, xlsx_renderer.py
 │   │   └── exporter.py         # arborescence 01_…10_ + ZIP
-│   ├── projects/store.py       # projets, sauvegarde, versions, restauration
+│   ├── importers/              # lecture d'un programme PDF et d'un PowerPoint existant
+│   ├── projects/store.py       # projets, sauvegarde, versions, restauration, fichier source
 │   └── web/app.py + static/    # API et interface
 ├── templates/mind_impact/template.json   # template visuel par défaut
 ├── data/                        # projets de l'utilisateur (créé au lancement)
@@ -244,4 +246,9 @@ Le template Mind Impact par défaut utilise une palette **proposée** (bleu nuit
 | 7 | Projets, versions, régénération partielle | fait |
 | 8 | API et interface en 7 écrans | fait |
 | 9 | Tests et démonstration | fait |
-| 10 (suivant) | Essai réel avec l'API, éditeur visuel de template, import d'un support existant | à faire |
+| 10 | Trois points de départ : thème seul (objectifs proposés), programme PDF (`importers/pdf_program.py`), PowerPoint existant conservé et enrichi de notes (`importers/pptx_deck.py`) | fait |
+| 11 | 10 cas pratiques complets avec rôle de l'animateur (`FacilitatorGuide`), banque complémentaire | fait |
+| 12 | QCM de validation 30 à 50 questions : PPTX projetable, DOCX/PDF, corrigé, XLSX à correction automatique | fait |
+| 13 | Site de fiches mémo (`render/site_renderer.py`, HTML autonome avec auto-évaluation) | fait |
+| 14 | Correspondance Qualiopi (`quality/qualiopi.py`) et dossier de preuves | fait |
+| 15 (suivant) | Essai réel avec l'API, éditeur visuel de template, OCR des PDF scannés | à faire |

@@ -39,12 +39,13 @@ STAGES = [
     ("activites", "Activités et cas pratiques"),
     ("diapositives", "Diapositives et notes formateur"),
     ("evaluations", "Évaluations"),
-    ("documents", "Documents complémentaires"),
+    ("documents", "Documents complémentaires et fiches mémo"),
+    ("qcm", "QCM de validation des compétences"),
     ("qualite", "Contrôle qualité"),
     ("export", "Export des livrables"),
 ]
 PLAN_STAGES = ["analyse", "objectifs", "programme", "scenario"]
-PRODUCE_STAGES = ["activites", "diapositives", "evaluations", "documents", "qualite"]
+PRODUCE_STAGES = ["activites", "diapositives", "evaluations", "documents", "qcm", "qualite"]
 
 
 @dataclass
@@ -75,8 +76,16 @@ class Pipeline:
         self.tpl = load_template(project.template or self.s.default_template)
         self.tracker = UsageTracker(prices=self.s.ai.prices, budget_usd=self.s.ai.budget_usd_per_project,
                                     log_path=store.log_path(project.id))
-        self.gen = generator or self._make_generator()
-        self.p.course.meta.generator = self.gen.name
+        self._gen = generator
+
+    @property
+    def gen(self):
+        """Moteur de contenu, créé à la première utilisation : l'export et le contrôle qualité
+        d'un projet produit par IA restent possibles sans clé configurée."""
+        if self._gen is None:
+            self._gen = self._make_generator()
+        self.p.course.meta.generator = self._gen.name
+        return self._gen
 
     # ------------------------------------------------------------ outillage
     def _make_generator(self):
@@ -160,8 +169,15 @@ class Pipeline:
         blocking = [q for q in missing_questions(c.inputs) if q.blocking]
         if blocking:
             raise AIError("Informations manquantes : " + " ; ".join(q.question for q in blocking))
+        if c.inputs.source_mode.value == "pptx" and not c.imported_deck:
+            raise AIError("Mode « PowerPoint existant » : aucun support importé dans ce projet.")
         if force:
             c.meta.completed_stages = []
+        if not [o for o in c.inputs.objectives if o.strip()]:
+            self._stage("analyse", "running", f"Proposition d'objectifs opérationnels ({self.gen.name})")
+            c.inputs.objectives = self.gen.propose_objectives(c)
+            c.inputs.auto_objectives = True
+            self._log(f"{len(c.inputs.objectives)} objectifs proposés : à valider à l'étape Programme.")
         self._stage("analyse", "running", "Analyse du besoin et du public")
         c.analysis = analyse(c.inputs)
         self._stage("analyse", "done")
@@ -180,8 +196,9 @@ class Pipeline:
         self._stage("programme", "done")
         self._stage("scenario", "running", "Scénario pédagogique : activités, cas, diapositives")
         build_scenario(c)
-        self._stage("scenario", "done", f"{len(c.sequences)} séquences, {len(c.slides)} diapositives, "
-                                        f"{len(c.activities)} activités, {len(c.cases)} cas")
+        self._stage("scenario", "done", f"{len(c.sequences)} séquences, {len(c.slides)} diapositives"
+                                        f"{' (support fourni)' if c.imported_deck else ''}, "
+                                        f"{len(c.activities)} activités, {len(c.cases)} cas pratiques")
         self.p.status = "programme"
         for k in PLAN_STAGES:
             self._done(k)
@@ -224,7 +241,16 @@ class Pipeline:
             self._stage("documents", "running", "Fiche mémo, glossaire, feuille de route")
             self.gen.fill_documents(c)
             self._done("documents")
+        self._stage("documents", "running", "Fiches mémo du site participant")
+        if not self._is_done("fiches"):
+            self.gen.fill_cards(c)
+            self._done("fiches")
         self._stage("documents", "done")
+        self._stage("qcm", "running", f"QCM de validation ({len(c.objectives)} objectifs)")
+        if not self._is_done("qcm"):
+            self.gen.fill_qcm(c)
+            self._done("qcm")
+        self._stage("qcm", "done", f"QCM : {len(c.evaluation(EvalKind.qcm).questions)} questions")
         self.quality()
         self.p.status = "produit"
         store.save(self.p)
@@ -244,7 +270,8 @@ class Pipeline:
             if not self.course.quality:
                 self.quality()
             res = export_all(self.course, self.tpl, store.export_dir(self.p.id), self.p.name,
-                             progress=lambda m: setattr(self.progress, "detail", f"Export : {m}"))
+                             progress=lambda m: setattr(self.progress, "detail", f"Export : {m}"),
+                             source_file=store.source_path(self.p.id, self.course.inputs.source_file))
             self.progress.result = res
             for w in res["warnings"]:
                 self._log(w)
@@ -326,6 +353,36 @@ class Pipeline:
             self.quality()
         return self._guard(run)
 
+    def regenerate_qcm(self):
+        def run():
+            store.snapshot(self.p, "Avant régénération du QCM")
+            self._stage("qcm", "running", "Régénération du QCM de validation")
+            self.gen.fill_qcm(self.course)
+            self._stage("qcm", "done")
+            self.quality()
+        return self._guard(run)
+
+    def regenerate_cases(self, sequence_id: str = ""):
+        def run():
+            c = self.course
+            store.snapshot(self.p, "Avant régénération des cas pratiques")
+            seqs = [s for s in c.sequences if s.kind == "core" and (not sequence_id or s.id == sequence_id)]
+            for seq in seqs:
+                self._stage("activites", "running", f"Cas pratiques : {seq.title}")
+                self.gen.fill_activities(c, seq)
+            self._stage("activites", "done")
+            self.quality()
+        return self._guard(run)
+
+    def regenerate_cards(self):
+        def run():
+            store.snapshot(self.p, "Avant régénération des fiches mémo")
+            self._stage("documents", "running", "Régénération des fiches mémo")
+            self.gen.fill_cards(self.course)
+            self._stage("documents", "done")
+            self.quality()
+        return self._guard(run)
+
     def _rebuild_formative(self):
         c = self.course
         c.evaluations = [e for e in c.evaluations if e.kind != EvalKind.formative]
@@ -370,7 +427,8 @@ def start_job(pid: str, action: str, **kwargs) -> Progress:
              "slides": lambda: pl.regenerate_slides(kwargs["slide_ids"]),
              "activities": lambda: pl.regenerate_sequence_activities(kwargs["sequence_id"]),
              "evaluations": pl.regenerate_evaluations, "program": pl.regenerate_program,
-             "documents": pl.regenerate_documents}[action]()
+             "documents": pl.regenerate_documents, "qcm": pl.regenerate_qcm, "cards": pl.regenerate_cards,
+             "cases": lambda: pl.regenerate_cases(kwargs.get("sequence_id", ""))}[action]()
         except Exception:  # noqa: BLE001 - l'erreur est déjà dans prog.error
             if not prog.error:
                 prog.error = traceback.format_exc(limit=2)

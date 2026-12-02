@@ -123,3 +123,29 @@ def build_objectives(raw: list[str]) -> tuple[list[Objective], list[str]]:
             bloom_level=lvl, bloom_label=BLOOM_LABELS[lvl], criterion=_criterion(lvl, text),
         ))
     return objectives, corrections
+
+
+def propose_objectives(title: str, hours: float, outline: list[str] | None = None) -> list[str]:
+    """Objectifs proposés hors ligne quand l'utilisateur n'en fournit pas.
+
+    Ils suivent une progression de Bloom (comprendre → créer) et reprennent le
+    thème mot pour mot : ils sont volontairement sobres et sont présentés à
+    l'écran de validation du programme pour être ajustés.
+    """
+    theme = title.strip().rstrip(".") or "le sujet"
+    n = 3 if hours <= 4 else 4 if hours <= 7 else 5
+    base = [
+        f"Expliquer les enjeux et les notions clés de « {theme} » pour son activité",
+        f"Appliquer une méthode structurée de « {theme} » à une situation de travail réelle",
+        f"Analyser une situation professionnelle liée à « {theme} » pour choisir la réponse la plus adaptée",
+        f"Évaluer ses pratiques actuelles au regard des bonnes pratiques de « {theme} »",
+        f"Construire un plan d'action individuel pour mettre en œuvre « {theme} » dans son quotidien",
+    ]
+    if outline and len(outline) >= n:
+        # quand un contenu est fourni, les objectifs d'application suivent les grands chapitres
+        step = max(1, len(outline) // max(1, n - 2))
+        chapters = [outline[i] for i in range(0, len(outline), step)][: n - 2]
+        mid = [f"Appliquer en situation de travail : {c[:1].lower() + c[1:]}" for c in chapters]
+        return [base[0]] + mid + [base[4]]
+    picks = {3: [0, 1, 4], 4: [0, 1, 2, 4], 5: [0, 1, 2, 3, 4]}[n]
+    return [base[i] for i in picks]

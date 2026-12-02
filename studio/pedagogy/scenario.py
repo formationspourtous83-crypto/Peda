@@ -6,7 +6,9 @@ que remplir ces squelettes : la structure reste maîtrisée.
 """
 from __future__ import annotations
 
-from studio.models import (Activity, ActivityModality, CaseStudy, Course, Layout, Sequence, Slide)
+import math
+
+from studio.models import (Activity, ActivityModality, CaseStudy, Course, Layout, Sequence, Slide, TrainerNotes)
 
 PRACTICE_LAYOUTS = {Layout.exercise, Layout.roleplay, Layout.case}
 
@@ -81,7 +83,87 @@ def build_scenario(course: Course) -> None:
         if seq.kind == "core":
             core_idx += 1
     course.renumber_slides()
+    pad_cases(course)
+    if course.imported_deck:
+        apply_imported_deck(course)
     assign_slide_timing(course)
+
+
+CASE_ROTATION = {
+    "savoir-être": ["jeu de rôle", "mise en situation", "étude de cas"],
+    "technique": ["mise en situation", "étude de cas", "mise en situation"],
+}
+
+
+def pad_cases(course: Course) -> None:
+    """Complète les cas liés au support jusqu'au nombre demandé (10 par défaut).
+
+    Les cas ajoutés sont des mises en situation complètes, rattachées aux séquences
+    au prorata de leur durée : elles servent d'alternatives en session ou de
+    banque d'entraînement. Les identifiants sont renumérotés dans l'ordre du
+    déroulé et les liens (activités, diapositives) sont mis à jour.
+    """
+    target = max(0, course.inputs.cases_target)
+    cores = [s for s in course.sequences if s.kind == "core"]
+    if not cores or len(course.cases) >= target:
+        return
+    rotation = CASE_ROTATION.get(course.analysis.subject_kind, ["mise en situation", "étude de cas", "jeu de rôle"])
+    missing = target - len(course.cases)
+    total = sum(s.duration_min for s in cores) or 1
+    quota = {s.id: missing * s.duration_min / total for s in cores}
+    alloc = {k: math.floor(v) for k, v in quota.items()}
+    for k in sorted(quota, key=lambda k: quota[k] - alloc[k], reverse=True)[: missing - sum(alloc.values())]:
+        alloc[k] += 1
+    k = 0
+    n = len(course.cases)
+    for seq in cores:
+        for _ in range(alloc[seq.id]):
+            kind = rotation[k % len(rotation)]
+            k += 1
+            n += 1
+            # les cas joués en session gardent leurs numéros ; la banque complémentaire suit
+            course.cases.append(CaseStudy(
+                id=f"C{n}", sequence_id=seq.id, objective_ids=list(seq.objective_ids) or [o.id for o in course.objectives],
+                title=f"{kind.capitalize()} : {seq.title}", kind=kind, in_session=False,
+                duration_min=30 if kind == "jeu de rôle" else 40))
+
+
+def apply_imported_deck(course: Course) -> None:
+    """Remplace les diapositives conçues par celles du PowerPoint fourni.
+
+    Les diapositives importées sont réparties, dans leur ordre d'origine, entre
+    les séquences au prorata de leur durée (au moins une par séquence quand c'est
+    possible). Activités, cas et évaluations conçus par le studio sont conservés :
+    le déroulé indique quand les lancer.
+    """
+    deck = course.imported_deck
+    seqs = course.sequences
+    n = len(deck)
+    total = sum(s.duration_min for s in seqs) or 1
+    floor = 1 if n >= len(seqs) else 0
+    quota = [n * s.duration_min / total for s in seqs]
+    alloc = [max(floor, math.floor(q)) for q in quota]
+    while sum(alloc) > n:
+        i = max(range(len(alloc)), key=lambda j: alloc[j] - quota[j])
+        alloc[i] -= 1
+    while sum(alloc) < n:
+        i = max(range(len(alloc)), key=lambda j: quota[j] - alloc[j])
+        alloc[i] += 1
+    slides: list[Slide] = []
+    pos = 0
+    for seq, count in zip(seqs, alloc):
+        for k in range(count):
+            imp = deck[pos]
+            pos += 1
+            layout = Layout.cover if imp.number == 1 else Layout.bullets
+            slides.append(Slide(id=f"{seq.id}-{k + 1}", sequence_id=seq.id, layout=layout,
+                                title=imp.title or f"Diapositive {imp.number}", items=list(imp.texts),
+                                objective_ids=list(seq.objective_ids), imported=True, source_number=imp.number,
+                                notes=TrainerNotes(script=imp.notes)))
+    course.slides = slides
+    course.renumber_slides()
+    for seq, count in zip(seqs, alloc):
+        seq.slide_budget = count
 
 
 def assign_slide_timing(course: Course) -> None:
@@ -94,6 +176,9 @@ def assign_slide_timing(course: Course) -> None:
             if s.activity_id and course.activity(s.activity_id):
                 s.duration_min = course.activity(s.activity_id).duration_min
                 practice += s.duration_min
+        if all(s.imported for s in slides):
+            # support fourni : les activités se déroulent entre les diapositives
+            practice = sum(a.duration_min for a in course.activities if a.sequence_id == seq.id)
         others = [s for s in slides if not s.activity_id]
         rest = max(0, seq.duration_min - practice)
         for s in others:

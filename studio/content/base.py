@@ -31,5 +31,14 @@ class ContentGenerator(Protocol):
     def fill_documents(self, course: Course) -> None:
         """Fiche mémo, feuille de route, glossaire."""
 
+    def fill_qcm(self, course: Course) -> None:
+        """QCM de validation des compétences (30 à 50 questions)."""
+
+    def fill_cards(self, course: Course) -> None:
+        """Fiches mémo du mini-site participant."""
+
+    def propose_objectives(self, course: Course) -> list[str]:
+        """Objectifs opérationnels proposés quand l'utilisateur n'en fournit pas."""
+
 
 TODO = "[À compléter]"

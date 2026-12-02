@@ -14,6 +14,7 @@ from studio.content.rules import build_formative
 from studio.models import (CheckResult, ContentNature, Course, EvalKind, Layout, QualityReport, QuestionType)
 from studio.pedagogy.objectives import _norm
 from studio.pedagogy.scenario import PRACTICE_LAYOUTS, assign_slide_timing
+from studio.quality.qualiopi import qualiopi_map
 
 TEXT_ONLY = {Layout.bullets}
 GENERIC_PHRASES = ["reflechissez a cette question", "il est important de noter", "dans le monde d'aujourd'hui",
@@ -34,9 +35,15 @@ def _texts(course: Course):
             if t:
                 yield f"activité {a.id}", t
     for c in course.cases:
-        for t in [c.context, c.problem, *c.data, *c.solution, c.deliverable]:
+        f = c.facilitator
+        for t in [c.context, c.problem, *c.data, *c.solution, c.deliverable, *c.constraints, *c.roles,
+                  f.launch, *f.timeline, *f.debrief_questions]:
             if t:
                 yield f"cas {c.id}", t
+    for card in course.documents.cards:
+        for t in [card.title, card.essential, *card.key_points, *card.how_to, *card.pitfalls, card.example, card.action]:
+            if t:
+                yield f"fiche {card.id}", t
     for e in course.evaluations:
         for q in e.questions:
             for t in [q.text, *q.options, q.explanation]:
@@ -145,8 +152,9 @@ def run_quality(course: Course, banned: list[str] | None = None, apply_fixes: bo
 
     # 4. activités ↔ objectifs
     pb = [f"Activité {a.id} sans objectif" for a in course.activities if not a.objective_ids]
-    pb += [f"Activité {a.id} sans diapositive de lancement" for a in course.activities
-           if not any(s.activity_id == a.id for s in course.slides)]
+    if not course.imported_deck:
+        pb += [f"Activité {a.id} sans diapositive de lancement" for a in course.activities
+               if not any(s.activity_id == a.id for s in course.slides)]
     checks.append(_check("activities_objectives", "Activités reliées aux objectifs et au support",
                          1 - len(pb) / max(1, len(course.activities)), pb or ["Aligné."], 2))
 
@@ -190,29 +198,32 @@ def run_quality(course: Course, banned: list[str] | None = None, apply_fixes: bo
 
     # 8. nombre de diapositives
     n = len(course.slides)
-    dev = abs(n - inp.slides_target) / max(1, inp.slides_target)
+    designed = [s for s in course.slides if not s.imported]
+    dev = abs(n - inp.slides_target) / max(1, inp.slides_target) if not course.imported_deck else 0
     checks.append(_check("slide_count", "Nombre de diapositives", 1 if dev <= 0.1 else max(0, 1 - dev),
-                         [f"{n} diapositives pour {inp.slides_target} demandées (écart {dev:.0%})."]
+                         ([f"{n} diapositives pour {inp.slides_target} demandées (écart {dev:.0%})."] if not course.imported_deck
+                          else [f"Support fourni conservé : {n} diapositives."])
                          + (["Écart dû au minimum pédagogique de 3 diapositives par séquence."] if n > inp.slides_target * 1.1 else []), 1))
 
-    # 9. variété visuelle
-    layouts = [s.layout for s in course.slides]
+    # 9. variété visuelle (le support fourni par le client n'est pas évalué sur ce point)
+    layouts = [s.layout for s in designed]
     distinct = len(set(layouts))
-    text_only = sum(1 for l in layouts if l in TEXT_ONLY) / max(1, n)
     run, maxrun = 0, 0
     for l in layouts:
         run = run + 1 if l in TEXT_ONLY | {Layout.section} else 0
         maxrun = max(maxrun, run)
     pb = []
-    need = min(8, max(4, n // 4))
-    if distinct < need:
+    need = min(8, max(4, len(designed) // 4))
+    if designed and distinct < need:
         pb.append(f"{distinct} gabarits différents (au moins {need} attendus).")
+    text_only = sum(1 for l in layouts if l in TEXT_ONLY) / max(1, len(designed))
     if text_only > 0.35:
         pb.append(f"{text_only:.0%} de diapositives purement textuelles.")
     if maxrun > 2:
         pb.append(f"{maxrun} diapositives textuelles consécutives.")
     checks.append(_check("visual_diversity", "Variété des formats de diapositives", 1 - 0.3 * len(pb),
-                         pb or [f"{distinct} gabarits, {text_only:.0%} de diapositives textuelles."], 1.5))
+                         pb or ([f"{distinct} gabarits, {text_only:.0%} de diapositives textuelles."] if designed else
+                                ["Support fourni par le client : mise en forme conservée telle quelle."]), 1.5))
 
     # 10. diversité des activités
     mods = Counter(a.modality for a in course.activities if course.sequence(a.sequence_id).kind == "core")
@@ -254,18 +265,18 @@ def run_quality(course: Course, banned: list[str] | None = None, apply_fixes: bo
     pb = [f"Évaluation absente : {m}" for m in miss]
     if final and not has_mcq:
         pb.append("Pas de QCM dans l'évaluation finale (normal en mode hors ligne : questions ouvertes uniquement).")
-    checks.append(_check("evaluations", "Présence des quatre évaluations", 1 - 0.25 * len(miss) - (0.1 if not has_mcq else 0),
-                         pb or ["Diagnostique, formative, finale et à chaud présentes."], 2))
+    checks.append(_check("evaluations", "Présence des évaluations (diagnostique, formative, finale, à chaud, QCM)", 1 - 0.25 * len(miss) - (0.1 if not has_mcq else 0),
+                         pb or ["Diagnostique, formative, finale, à chaud et QCM de validation présents."], 2))
 
     # 14. doublons
-    titles = Counter(_norm(s.title) for s in course.slides if s.title)
+    titles = Counter(_norm(s.title) for s in designed if s.title)
     dups = [t for t, c in titles.items() if c > 1 and t not in ("a retenir", "quiz : verifions")]
     checks.append(_check("duplicates", "Absence de doublons", 1 - min(1, len(dups) / 5),
                          [f"Titre répété : « {t} »" for t in dups] or ["Aucun doublon de titre."], 1))
 
     # 15. lisibilité
     pb = []
-    for s in course.slides:
+    for s in designed:
         if len(s.items) > (9 if s.layout == Layout.agenda else 6):
             pb.append(f"Diapositive {s.number} : {len(s.items)} puces (6 maximum).")
         longb = [i for i in s.items if len(i) > 140]
@@ -273,7 +284,8 @@ def run_quality(course: Course, banned: list[str] | None = None, apply_fixes: bo
             pb.append(f"Diapositive {s.number} : {len(longb)} puce(s) de plus de 140 caractères.")
         if len(s.title) > 90:
             pb.append(f"Diapositive {s.number} : titre trop long.")
-    checks.append(_check("readability", "Lisibilité des supports", 1 - len(pb) / max(1, n), pb or ["Densité de texte maîtrisée."], 1.5))
+    checks.append(_check("readability", "Lisibilité des supports", 1 - len(pb) / max(1, len(designed) or 1),
+                         pb or ["Densité de texte maîtrisée." if designed else "Support fourni : contenu non modifié."], 1.5))
 
     # 16. terminologie
     blob = _norm(" ".join(t for _, t in _texts(course)))
@@ -294,6 +306,56 @@ def run_quality(course: Course, banned: list[str] | None = None, apply_fixes: bo
                 pb.append(f"{loc} : mot à éviter « {b} ».")
     checks.append(_check("wording", "Formulations et lexique de marque", 1 - min(1, len(pb) / 10),
                          sorted(set(pb))[:30] or ["Aucune formulation générique ni mot à éviter."], 1))
+
+    # 19. cas pratiques complets (mises en situation avec rôle de l'animateur)
+    target_cases = inp.cases_target
+    pb = []
+    if target_cases and len(course.cases) < target_cases:
+        pb.append(f"{len(course.cases)} cas pratiques pour {target_cases} demandés.")
+    for c in course.cases:
+        f = c.facilitator
+        miss = [k for k, v in [("consigne", c.participant_instruction), ("déroulé", c.steps), ("corrigé", c.solution),
+                               ("lancement animateur", f.launch), ("déroulé animateur", f.timeline),
+                               ("questions de débrief", f.debrief_questions), ("points d'observation", f.observation_points)] if not v]
+        if miss:
+            pb.append(f"Cas {c.id} : manque {', '.join(miss)}.")
+    checks.append(_check("cases", "Cas pratiques complets (déroulé et rôle de l'animateur)",
+                         1 - len(pb) / max(1, len(course.cases) or 1),
+                         pb or [f"{len(course.cases)} cas complets, dont {sum(c.in_session for c in course.cases)} joués en session."], 2))
+
+    # 20. QCM de validation des compétences
+    qcm = course.evaluation(EvalKind.qcm)
+    pb = []
+    if not qcm:
+        pb.append("QCM de validation absent.")
+    else:
+        nq = len(qcm.questions)
+        if not 30 <= nq <= 50:
+            pb.append(f"{nq} questions (30 à 50 attendues).")
+        per = Counter(q.objective_id for q in qcm.questions)
+        pb += [f"{o} : {per.get(o, 0)} question(s), 3 minimum." for o in oids if per.get(o, 0) < 3]
+        for q in qcm.questions:
+            if not q.correct or not q.options or max(q.correct) >= len(q.options):
+                pb.append(f"{q.id} : bonne réponse invalide.")
+            elif q.type == QuestionType.mcq and len(q.options) < 3:
+                pb.append(f"{q.id} : moins de 3 options.")
+        pos = Counter(q.correct[0] for q in qcm.questions if q.type == QuestionType.mcq and q.correct
+                      and TODO not in q.text)
+        if pos and sum(pos.values()) >= 10 and max(pos.values()) / sum(pos.values()) > 0.6:
+            pb.append("La bonne réponse est trop souvent à la même position : mélanger les options.")
+    checks.append(_check("qcm", "QCM de validation des compétences (30 à 50 questions, tous objectifs)",
+                         1 - min(1, len(pb) / 5), pb or [f"{len(qcm.questions)} questions couvrant les {len(oids)} objectifs."], 2))
+
+    # 21. fiches mémo du site
+    cards = course.documents.cards
+    pb = [] if cards else ["Aucune fiche mémo : le site participant sera vide."]
+    for c in cards:
+        miss = [k for k, v in [("essentiel", c.essential), ("à retenir", c.key_points), ("comment faire", c.how_to),
+                               ("pièges", c.pitfalls)] if not v]
+        if miss:
+            pb.append(f"Fiche {c.id} : manque {', '.join(miss)}.")
+    checks.append(_check("cards", "Fiches mémo du site participant", 1 - len(pb) / max(1, len(cards) or 1),
+                         pb or [f"{len(cards)} fiches complètes."], 1))
 
     # 18. contenus à compléter
     todo = [(loc, t) for loc, t in _texts(course) if TODO in t]
@@ -318,5 +380,10 @@ def run_quality(course: Course, banned: list[str] | None = None, apply_fixes: bo
         rep.human_validation.append(f"Compléter les {len(todo)} contenus marqués « {TODO} » (mode hors ligne ou contenu métier manquant).")
     if course.cases:
         rep.human_validation.append("Relire les cas pratiques : situations et données fictives, à ajuster au contexte du client.")
+    if qcm:
+        rep.human_validation.append("Faire relire le QCM par un second expert (bonnes réponses et distracteurs) avant la première session.")
+    rep.qualiopi = qualiopi_map(course)
+    todo_q = [f"Qualiopi indicateur {x.indicator} : {t}" for x in rep.qualiopi if x.status in ("partiel", "a_fournir") for t in x.todo]
+    rep.human_validation += todo_q[:6]
     rep.human_validation.append("Relecture finale par un expert du sujet avant diffusion aux participants.")
     return rep

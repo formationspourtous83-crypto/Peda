@@ -8,14 +8,15 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand" onclick="go('home')"><span class="logo">MI</span><div><strong>Studio pédagogique</strong><small>Mind Impact · L'IA qui transforme le travail</small></div></div>
-  <nav id="stepper"></nav>
-  <button class="ghost" onclick="openSettings()">Réglages</button>
+  <div class="brand" onclick="go('home')" title="Accueil"><span class="logo">MI</span><div><strong>Studio pédagogique</strong><small>Mind Impact · L'IA qui transforme le travail</small></div></div>
+  <nav id="stepper" aria-label="Étapes"></nav>
+  <button class="ghost" onclick="openSettings()">⚙ Réglages</button>
 </header>
+<div id="projectbar" class="projectbar hidden"></div>
 <main id="app"></main>
 
-<div id="modal" class="modal hidden"><div class="modal-box"><div id="modal-body"></div></div></div>
-<div id="toast" class="toast hidden"></div>
+<div id="modal" class="modal hidden" onclick="if(event.target===this)closeModal()"><div class="modal-box"><div id="modal-body"></div></div></div>
+<div id="toast" class="toast hidden" role="status"></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

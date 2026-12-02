@@ -33,6 +33,10 @@ DEMO_INPUTS = TrainingInput(
              "La direction veut des usages qui fassent gagner du temps, sans erreur diffusée ni donnée sensible exposée."),
     tone="professionnel, concret et rassurant", visual_style="sobre et structuré",
     tools_concepts=["prompt", "hallucination", "données personnelles"],
+    cases_target=10, qcm_target=30,
+    price="Intra-entreprise : sur devis (exemple fictif)", access_delay="2 à 4 semaines après validation du devis",
+    contact="contact@exemple.fr (fictif)", handicap_referent="Référent handicap : à désigner (exemple fictif)",
+    location="Dans les locaux du client, salle équipée d'un vidéoprojecteur",
 )
 
 PLAN = {
@@ -446,6 +450,10 @@ DOCS = {
 }
 
 
+def _ids(prompt: str, pattern: str) -> list[str]:
+    return re.findall(r'"id": "(' + pattern + r')"', prompt)
+
+
 class DemoProvider:
     """Fournisseur simulé : répond aux prompts du studio avec le contenu ci-dessus."""
     name = "demonstration"
@@ -457,7 +465,19 @@ class DemoProvider:
         if "analyse du besoin" in head:
             data = PLAN
         elif "activités et cas" in head:
-            data = ACTIVITIES.get(seq.group(1), {"activities": [], "cases": []})
+            from demo.demo_extra import BANK, FACILITATOR
+            base = ACTIVITIES.get(seq.group(1), {"activities": [], "cases": []})
+            known = {c["id"]: {**c, "facilitator": FACILITATOR.get(c["id"], {})} for c in base["cases"]}
+            known.update(BANK)
+            data = {"activities": base["activities"], "cases": [known[i] for i in _ids(prompt, r"C\d+") if i in known]}
+        elif "QCM de validation" in head:
+            from demo.demo_extra import QCM
+            oid = re.search(r"objectif (O\d+)", head).group(1)
+            n = int(re.search(r"exactement (\d+) questions", prompt).group(1))
+            data = {"questions": QCM[oid][:n]}
+        elif "fiches mémo" in head:
+            from demo.demo_extra import CARDS
+            data = {"cards": CARDS}
         elif "diapositives" in head:
             wanted = re.findall(r'"id": "(S\d+-\d+)"', prompt.split("Diapositives à produire")[1].split("```")[1])
             data = {"slides": [s for s in SLIDES[seq.group(1)] if s["id"] in wanted]}

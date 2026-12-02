@@ -10,6 +10,11 @@ Architecture calculée (durées et séquences FIXES, ne pas les modifier) :
 {{ architecture }}
 ```
 
+{% if source %}Document source fourni par le client ({{ "programme PDF" if source_mode == "pdf" else "PowerPoint existant" }}) : respecte ses contenus, son vocabulaire et son périmètre ; ne les contredis pas.
+```text
+{{ source }}
+```
+{% endif %}
 Objectifs déjà structurés (taxonomie de Bloom) :
 ```json
 {{ objectives }}

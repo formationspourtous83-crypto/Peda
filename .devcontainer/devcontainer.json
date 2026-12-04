@@ -1,0 +1,14 @@
+{
+  "name": "Studio pédagogique Mind Impact",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "hostRequirements": { "cpus": 2 },
+  "postCreateCommand": "pip install --no-cache-dir -r requirements.txt",
+  "postAttachCommand": "nohup python run.py --no-browser > /tmp/studio.log 2>&1 &",
+  "forwardPorts": [8765],
+  "portsAttributes": {
+    "8765": { "label": "Studio pédagogique", "onAutoForward": "openBrowser" }
+  },
+  "customizations": {
+    "codespaces": { "openFiles": ["docs/LANCER_DEPUIS_GITHUB.md"] }
+  }
+}

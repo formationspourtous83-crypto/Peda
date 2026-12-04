@@ -18,6 +18,10 @@ Guide d'utilisation pas à pas : [`docs/GUIDE_UTILISATEUR.md`](docs/GUIDE_UTILIS
 
 ## 1. Installer et lancer (aucune compétence technique requise)
 
+**Le plus simple, sans rien installer :** lancez le studio depuis GitHub dans un Codespace gratuit, dans votre navigateur. Mode d'emploi : [`docs/LANCER_DEPUIS_GITHUB.md`](docs/LANCER_DEPUIS_GITHUB.md). C'est la solution recommandée si Windows bloque le lanceur (« Contrôle intelligent des applications »).
+
+**Ou sur votre ordinateur :**
+
 **Prérequis, une seule fois :** installer Python 3.11 ou plus récent depuis https://www.python.org/downloads/. Sous Windows, cochez la case « Add Python to PATH » pendant l'installation.
 
 | Système | Action |

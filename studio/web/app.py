@@ -22,6 +22,35 @@ from studio.render import template as tplmod
 
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Studio de production pédagogique")
+
+
+# ------------------------------------------------------------------ accès protégé (mise en ligne)
+@app.middleware("http")
+async def password_guard(request, call_next):
+    """Si STUDIO_PASSWORD est défini (serveur en ligne), tout l'accès exige identifiant et mot de passe.
+    En local, sans cette variable, rien ne change."""
+    import asyncio
+    import base64
+    import hmac
+    import os
+    password = os.environ.get("STUDIO_PASSWORD", "")
+    if not password:
+        return await call_next(request)
+    user = os.environ.get("STUDIO_USER", "admin")
+    header = request.headers.get("authorization", "")
+    ok = False
+    if header.lower().startswith("basic "):
+        try:
+            u, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+            ok = hmac.compare_digest(u.encode(), user.encode()) & hmac.compare_digest(pw.encode(), password.encode())
+        except (ValueError, UnicodeDecodeError):
+            ok = False
+    if ok:
+        return await call_next(request)
+    if header:
+        await asyncio.sleep(1.5)  # ralentit les essais de mots de passe
+    return Response("Accès réservé.", status_code=401,
+                    headers={"WWW-Authenticate": 'Basic realm="Studio pedagogique", charset="UTF-8"'})
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 

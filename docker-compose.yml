@@ -1,0 +1,25 @@
+# Mise en ligne sur un VPS : studio + Caddy (HTTPS automatique avec Let's Encrypt).
+# Prérequis : un nom de domaine (ex. studio.votredomaine.fr) pointant vers l'adresse IP du VPS.
+services:
+  studio:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - studio_data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN}
+    command: caddy reverse-proxy --from ${DOMAIN} --to studio:8765
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - studio
+volumes:
+  studio_data:
+  caddy_data:

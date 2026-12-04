@@ -63,6 +63,10 @@ def load_settings() -> Settings:
         s.ai.model = env["STUDIO_AI_MODEL"]
     if env.get("STUDIO_AI_BASE_URL"):
         s.ai.base_url = env["STUDIO_AI_BASE_URL"]
+    if env.get("STUDIO_HOST"):      # 0.0.0.0 sur un serveur en ligne
+        s.host = env["STUDIO_HOST"]
+    if env.get("STUDIO_PORT"):
+        s.port = int(env["STUDIO_PORT"])
     return s
 
 
